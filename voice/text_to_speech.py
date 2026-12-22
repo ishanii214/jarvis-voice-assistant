@@ -1,3 +1,4 @@
+import gc
 import logging
 import queue
 import threading
@@ -52,6 +53,11 @@ class SapiTTS(TTSProvider):
         self._closed = False
         self._ready = threading.Event()
         self._startup_error: Exception | None = None
+        try:
+            # Importing here keeps comtypes' own COM startup and exit on one thread.
+            import comtypes.client
+        except ImportError as error:
+            raise TTSError(f"Could not start speech: {error}") from error
         self._thread = threading.Thread(target=self._run, name="tts", daemon=True)
         self._thread.start()
         self._ready.wait()
@@ -100,10 +106,9 @@ class SapiTTS(TTSProvider):
         self._thread.join(2)
 
     def _run(self) -> None:
-        try:
-            import comtypes
-            import comtypes.client
+        import comtypes.client
 
+        try:
             comtypes.CoInitialize()
         except Exception as error:
             self._startup_error = error
@@ -112,6 +117,8 @@ class SapiTTS(TTSProvider):
         try:
             self._serve(comtypes.client)
         finally:
+            # Speech objects must be released before this thread's COM shuts down.
+            gc.collect()
             comtypes.CoUninitialize()
 
     def _serve(self, com_client) -> None:
@@ -119,7 +126,7 @@ class SapiTTS(TTSProvider):
             voice = com_client.CreateObject("SAPI.SpVoice", dynamic=True)
             self._configure(voice)
         except Exception as error:
-            self._startup_error = error
+            self._startup_error = TTSError(str(error))
             return
         finally:
             self._ready.set()
