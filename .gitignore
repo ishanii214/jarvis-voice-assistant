@@ -21,3 +21,7 @@ temp_audio/
 # Logs
 *.log
 *.log.*
+
+# Saved reminders and drafts
+data/*
+!data/.gitkeep

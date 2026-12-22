@@ -1,0 +1,5 @@
+Jarvis is a voice assistant that listens, thinks and speaks. It can use Groq, Ollama, OpenAI or Anthropic models.
+
+The first demo is planned to cover a voice conversation, a document search and saving a reminder.
+
+Email drafts are only saved on this computer. Jarvis never sends them.
