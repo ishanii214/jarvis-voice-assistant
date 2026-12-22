@@ -1,0 +1,19 @@
+# Virtual environment
+.venv/
+
+# Secrets (keep the example file tracked)
+.env
+.env.*
+!.env.example
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Temporary audio
+*.wav
+*.mp3
+*.ogg
+*.flac
+*.m4a
+temp_audio/
