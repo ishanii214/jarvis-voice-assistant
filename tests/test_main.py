@@ -196,6 +196,21 @@ def test_finalize_failure_after_a_save_reports_truthfully(
     assert "Sorry" not in reply
 
 
+def test_uncertain_save_is_reported_not_claimed_done(
+    fake_llm, answers, monkeypatch, registry
+):
+    def boom(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr("tools.registry.save_reminder", boom)
+    answers("y")
+    bot = jarvis(fake_llm(REMINDER, DONE), registry)
+    bot.handle("remind me")
+    reply = last_reply(bot)
+    assert "couldn't confirm" in reply
+    assert "is saved" not in reply
+
+
 def test_a_repeated_write_is_not_run_twice(fake_llm, answers, registry, store):
     answers("y")
     bot = jarvis(fake_llm(REMINDER, REMINDER, DONE), registry)

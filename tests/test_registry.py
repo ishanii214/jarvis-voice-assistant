@@ -75,6 +75,17 @@ def test_tool_failure_is_returned_not_raised(registry, store):
 def test_empty_reminder_fails_cleanly(registry):
     result = registry.get("reminder").run(text="   ")
     assert not result.ok
+    assert not result.unknown
+
+
+def test_write_error_mid_save_is_flagged_as_uncertain(registry, monkeypatch):
+    def boom(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr("tools.registry.save_reminder", boom)
+    result = registry.get("reminder").run(text="Call bank")
+    assert not result.ok
+    assert result.unknown
 
 
 def test_search_tool_returns_results(registry):

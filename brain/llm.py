@@ -1,3 +1,5 @@
+import logging
+import time
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -7,7 +9,13 @@ import httpx
 
 from core.config import LLMSettings, get_settings
 
+logger = logging.getLogger(__name__)
+
 Role = Literal["system", "user", "assistant"]
+
+MAX_ATTEMPTS = 3
+MAX_BACKOFF = 10.0
+RETRYABLE_STATUS = {429, 500, 502, 503, 504}
 
 
 @dataclass(frozen=True)
@@ -20,11 +28,20 @@ class LLMError(RuntimeError):
     pass
 
 
+class TransientLLMError(LLMError):
+    """A failure worth retrying: a timeout, rate limit, 5xx or empty reply."""
+
+    def __init__(self, message: str, retry_after: float | None = None):
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
 class LLMProvider(ABC):
     name: str
     default_model: str
     default_base_url: str
     requires_api_key = True
+    retry_base = 1.0
 
     def __init__(self, settings: LLMSettings, client: httpx.Client | None = None):
         if self.requires_api_key and not settings.api_key:
@@ -34,9 +51,33 @@ class LLMProvider(ABC):
         self._api_key = settings.api_key
         self._client = client or httpx.Client(timeout=settings.timeout)
 
-    @abstractmethod
     def chat(self, messages: Sequence[Message]) -> str:
-        """Return the assistant's reply to the conversation."""
+        """Return the assistant's reply, retrying transient failures."""
+        last: TransientLLMError | None = None
+        for attempt in range(1, MAX_ATTEMPTS + 1):
+            try:
+                return self._chat_once(messages)
+            except TransientLLMError as error:
+                last = error
+                if attempt == MAX_ATTEMPTS:
+                    break
+                delay = error.retry_after
+                if delay is None:
+                    delay = self.retry_base * attempt
+                logger.warning(
+                    "%s attempt %d/%d failed (%s); retrying in %.1fs",
+                    self.name,
+                    attempt,
+                    MAX_ATTEMPTS,
+                    error,
+                    delay,
+                )
+                time.sleep(min(delay, MAX_BACKOFF))
+        raise last
+
+    @abstractmethod
+    def _chat_once(self, messages: Sequence[Message]) -> str:
+        """One attempt at getting the assistant's reply."""
 
     def close(self) -> None:
         self._client.close()
@@ -49,10 +90,16 @@ class LLMProvider(ABC):
             response.raise_for_status()
             return response.json()
         except httpx.HTTPStatusError as error:
+            status = error.response.status_code
+            if status in RETRYABLE_STATUS:
+                raise TransientLLMError(
+                    f"{self.name} returned {status}", _retry_after(error.response)
+                ) from error
             detail = error.response.text[:300]
-            raise LLMError(
-                f"{self.name} returned {error.response.status_code}: {detail}"
-            ) from error
+            raise LLMError(f"{self.name} returned {status}: {detail}") from error
+        except httpx.TransportError as error:
+            # Timeouts and network errors are worth another try.
+            raise TransientLLMError(f"Could not reach {self.name}: {error}") from error
         except httpx.HTTPError as error:
             raise LLMError(f"Could not reach {self.name}: {error}") from error
         except ValueError as error:
@@ -60,8 +107,16 @@ class LLMProvider(ABC):
 
     def _require_text(self, text: str | None) -> str:
         if not text or not text.strip():
-            raise LLMError(f"{self.name} returned an empty reply")
+            raise TransientLLMError(f"{self.name} returned an empty reply")
         return text.strip()
+
+
+def _retry_after(response: httpx.Response) -> float | None:
+    value = response.headers.get("retry-after")
+    try:
+        return float(value) if value is not None else None
+    except ValueError:
+        return None
 
 
 PROVIDERS: dict[str, type[LLMProvider]] = {}
@@ -73,7 +128,7 @@ def register(cls: type[LLMProvider]) -> type[LLMProvider]:
 
 
 class OpenAICompatibleProvider(LLMProvider):
-    def chat(self, messages: Sequence[Message]) -> str:
+    def _chat_once(self, messages: Sequence[Message]) -> str:
         headers = {"Authorization": f"Bearer {self._api_key}"} if self._api_key else {}
         payload = {
             "model": self.model,
@@ -116,7 +171,7 @@ class AnthropicProvider(LLMProvider):
     default_base_url = "https://api.anthropic.com/v1"
     max_tokens = 4096
 
-    def chat(self, messages: Sequence[Message]) -> str:
+    def _chat_once(self, messages: Sequence[Message]) -> str:
         payload = {
             "model": self.model,
             "max_tokens": self.max_tokens,

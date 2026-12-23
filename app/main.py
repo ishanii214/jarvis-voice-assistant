@@ -174,6 +174,17 @@ class Jarvis:
         result = tool.run(**plan.args)
         if not result.ok:
             print(f"[Tool failed] {tool.label}: {result.message}")
+            if result.unknown:
+                warn = (
+                    f"I couldn't confirm whether the {tool.label} was saved. "
+                    "Please check it before trying again."
+                )
+                return (
+                    f"[{tool.name}] outcome unknown: {result.message}",
+                    warn,
+                    [],
+                    summary,
+                )
             fail = f"The {tool.label} could not be saved, so nothing changed."
             return f"[{tool.name}] failed: {result.message}", fail, [], summary
         return (

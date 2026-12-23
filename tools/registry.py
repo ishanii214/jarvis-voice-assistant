@@ -32,6 +32,7 @@ class ToolResult:
     ok: bool
     message: str = ""
     data: object = None
+    unknown: bool = False  # the action may or may not have taken effect
 
 
 @dataclass(frozen=True)
@@ -103,17 +104,23 @@ def default_registry(store_path: Path | None = None) -> ToolRegistry:
         try:
             save_reminder(text, due, path=path)
             return ToolResult(True, "Done. The reminder is saved.")
-        except (StoreError, ValueError, OSError) as error:
-            logger.debug("Saving reminder failed", exc_info=True)
+        except (StoreError, ValueError) as error:
+            # Rejected before writing: nothing was saved.
             return ToolResult(False, str(error))
+        except OSError as error:
+            # Failed mid-write: the outcome is uncertain.
+            logger.debug("Saving reminder failed", exc_info=True)
+            return ToolResult(False, str(error), unknown=True)
 
     def run_email_draft(to: str, body: str, subject: str = "") -> ToolResult:
         try:
             save_email_draft(to, subject, body, path=path)
             return ToolResult(True, "Done. The email draft is saved.")
-        except (StoreError, ValueError, OSError) as error:
-            logger.debug("Saving email draft failed", exc_info=True)
+        except (StoreError, ValueError) as error:
             return ToolResult(False, str(error))
+        except OSError as error:
+            logger.debug("Saving email draft failed", exc_info=True)
+            return ToolResult(False, str(error), unknown=True)
 
     registry = ToolRegistry()
     registry.register(
