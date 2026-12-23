@@ -57,9 +57,16 @@
   }
 
   function showCitations(text) {
-    const match = text.match(/Source:\s*([^.]+)\./i);
-    if (!match) return;
+    // Capture "name.ext" file names (comma-separated), keeping the extension and
+    // stopping before any trailing outcome text like " Done. The reminder…".
+    const match = text.match(
+      /Source:\s*([\w \-]+\.\w+(?:\s*,\s*[\w \-]+\.\w+)*)/i,
+    );
     citations.innerHTML = "";
+    if (!match) {
+      citations.innerHTML = '<span class="muted">None yet</span>';
+      return;
+    }
     match[1].split(",").forEach((name) => {
       const chip = document.createElement("span");
       chip.className = "cite";

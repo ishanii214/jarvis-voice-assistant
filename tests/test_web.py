@@ -1,4 +1,6 @@
 import queue
+import threading
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -61,12 +63,39 @@ def test_presenter_confirm_waits_for_the_browser():
     answers = queue.Queue()
     sent = []
     ui = server.WebPresenter(sent.append, answers)
-    answers.put(True)
-    assert ui.confirm("email draft", {"To": "Sam"}, "Save?") is True
+
+    def approve_after_prompt():
+        while not sent:  # answer only once the prompt has been shown
+            time.sleep(0.005)
+        answers.put(True)
+
+    worker = threading.Thread(target=approve_after_prompt)
+    worker.start()
+    result = ui.confirm("email draft", {"To": "Sam"}, "Save?")
+    worker.join()
+    assert result is True
     assert sent[0]["type"] == "approval"
     assert sent[0]["details"] == {"To": "Sam"}
-    answers.put(False)
-    assert ui.confirm("reminder", {}, "Save?") is False
+
+
+def test_confirm_ignores_a_stale_answer():
+    # A leftover approval from before must never auto-approve the next action.
+    answers = queue.Queue()
+    sent = []
+    ui = server.WebPresenter(sent.append, answers)
+    answers.put(True)  # stale, e.g. a double-click on an earlier card
+
+    def respond_after_prompt():
+        while not sent:  # wait until confirm has drained and asked
+            time.sleep(0.005)
+        time.sleep(0.02)
+        answers.put(False)
+
+    worker = threading.Thread(target=respond_after_prompt)
+    worker.start()
+    result = ui.confirm("reminder", {}, "Save?")
+    worker.join()
+    assert result is False
 
 
 def test_websocket_answers_a_simple_question(fake_llm, wire):

@@ -41,6 +41,13 @@ class WebPresenter(Presenter):
         self._send({"type": "status", "message": message})
 
     def confirm(self, tool_label: str, details: dict[str, str], question: str) -> bool:
+        # Drop any stale answers so a leftover click can never auto-approve this
+        # action; only a decision made after this prompt counts.
+        while not self._answers.empty():
+            try:
+                self._answers.get_nowait()
+            except queue.Empty:
+                break
         self._send(
             {
                 "type": "approval",
