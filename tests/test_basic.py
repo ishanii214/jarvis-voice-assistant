@@ -7,6 +7,9 @@ import pytest
     "module",
     [
         "app.main",
+        "app.engine",
+        "app.console",
+        "app.presenter",
         "brain.llm",
         "brain.memory",
         "brain.planner",
