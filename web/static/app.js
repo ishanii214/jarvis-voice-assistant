@@ -2,14 +2,17 @@
   const $ = (id) => document.getElementById(id);
   const chat = $("chat");
   const stateLine = $("state-line");
-  const orb = $("orb");
+  const core = $("core");
   const wave = $("wave");
+  const waveBars = Array.from(wave.children);
   const citations = $("citations");
   const approvalSlot = $("approval-slot");
+  const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   let ws;
   let turns = 0;
   let speaking = false;
+  let waveTimer = null;
 
   function now() {
     return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -27,10 +30,30 @@
     chat.scrollTop = chat.scrollHeight;
   }
 
-  function setState(label, active) {
+  function setState(label, state) {
     stateLine.textContent = label;
-    orb.classList.toggle("active", !!active);
-    wave.classList.toggle("active", !!active);
+    core.dataset.state = state || "idle";
+    if (state && state !== "idle") startWave();
+    else stopWave();
+  }
+
+  function startWave() {
+    if (reduceMotion || waveTimer) return;
+    const tick = () => {
+      for (const bar of waveBars) {
+        bar.style.height = (6 + Math.random() * 36).toFixed(0) + "px";
+      }
+      waveTimer = setTimeout(() => requestAnimationFrame(tick), 110);
+    };
+    tick();
+  }
+
+  function stopWave() {
+    if (waveTimer) {
+      clearTimeout(waveTimer);
+      waveTimer = null;
+    }
+    for (const bar of waveBars) bar.style.height = "6px";
   }
 
   function showCitations(text) {
@@ -49,8 +72,9 @@
     if (!("speechSynthesis" in window)) return;
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text.replace(/_/g, " "));
-    u.onstart = () => { speaking = true; setState("Speaking", true); };
-    u.onend = () => { speaking = false; setState("Ready", false); };
+    speaking = true;
+    setState("Speaking", "speaking");
+    u.onend = () => { speaking = false; setState("Ready", "idle"); };
     window.speechSynthesis.speak(u);
   }
 
@@ -96,10 +120,10 @@
         $("stat-provider").textContent = ev.provider;
         $("online-badge").classList.add("online");
         $("online-badge").innerHTML = '<span class="dot"></span>online';
-        setState("Ready", false);
+        setState("Ready", "idle");
         break;
       case "status":
-        setState(ev.message, /thinking/i.test(ev.message));
+        setState(ev.message, /thinking/i.test(ev.message) ? "thinking" : "idle");
         break;
       case "approval":
         renderApproval(ev);
@@ -121,7 +145,7 @@
         addBubble(`Jarvis can't start: ${ev.message}`, "error");
         break;
       case "done":
-        if (!speaking) setState("Ready", false);
+        if (!speaking) setState("Ready", "idle");
         break;
     }
   }
@@ -133,7 +157,7 @@
     ws.onclose = () => {
       $("online-badge").classList.remove("online");
       $("online-badge").innerHTML = '<span class="dot"></span>offline';
-      setState("Disconnected", false);
+      setState("Disconnected", "idle");
       setTimeout(connect, 2000);
     };
   }
@@ -155,7 +179,7 @@
   $("interrupt").addEventListener("click", () => {
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     speaking = false;
-    setState("Ready", false);
+    setState("Ready", "idle");
   });
 
   setupMic();
@@ -186,7 +210,7 @@
       ptt.classList.remove("listening");
       micBadge.textContent = "mic idle";
       micBadge.classList.remove("mic-active");
-      if (!speaking) setState("Ready", false);
+      if (!speaking) setState("Ready", "idle");
     };
 
     ptt.addEventListener("click", () => {
@@ -197,7 +221,7 @@
         ptt.classList.add("listening");
         micBadge.textContent = "mic active";
         micBadge.classList.add("mic-active");
-        setState("Listening", true);
+        setState("Listening", "listening");
       } catch (_) { /* already started */ }
     });
   }

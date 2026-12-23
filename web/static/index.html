@@ -31,13 +31,17 @@
 
       <section class="panel panel-core" aria-label="Voice core and controls">
         <h2 class="panel-title">Voice core &amp; controls</h2>
-        <div class="core">
+        <div class="core" id="core" data-state="idle">
           <div class="state-line" id="state-line">Ready</div>
           <div class="orb-wrap">
-            <div class="orb" id="orb"></div>
+            <div class="orb" id="orb">
+              <span class="orb-ring"></span>
+              <span class="orb-core"></span>
+            </div>
             <div class="wave" id="wave" aria-hidden="true">
-              <span></span><span></span><span></span><span></span><span></span>
-              <span></span><span></span><span></span><span></span><span></span>
+              <span></span><span></span><span></span><span></span><span></span><span></span>
+              <span></span><span></span><span></span><span></span><span></span><span></span>
+              <span></span><span></span><span></span><span></span><span></span><span></span>
             </div>
           </div>
           <div class="controls">
