@@ -27,12 +27,14 @@ def test_only_confirm_tools_are_proposable(registry):
     assert names == {"reminder", "email_draft"}
 
 
-def test_description_lists_proposable_tools_and_optional_args(registry):
-    described = registry.describe_proposable()
-    assert "- reminder:" in described
-    assert "- email_draft:" in described
+def test_description_lists_every_tool_and_marks_approval(registry):
+    described = registry.describe_tools()
+    assert "- search:" in described
+    assert "- reminder [needs your approval]:" in described
+    assert "- email_draft [needs your approval]:" in described
     assert "due (optional)" in described
-    assert "search" not in described
+    # The read-only search tool is not marked as needing approval.
+    assert "search [needs" not in described
 
 
 def test_approval_wording(registry):

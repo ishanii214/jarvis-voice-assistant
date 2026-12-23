@@ -25,10 +25,10 @@ def test_prompt_has_history_excerpts_question_and_tools(fake_llm, registry):
     assert "[office.txt]" in last.content
     assert "Office-Guest" in last.content
     assert "User: wifi?" in last.content
-    # The proposable tools are described; the read-only search tool is not.
-    assert "reminder" in last.content
-    assert "email_draft" in last.content
-    assert "- search:" not in last.content
+    # Every callable tool is described, with approval markers where needed.
+    assert "- search:" in last.content
+    assert "reminder [needs your approval]" in last.content
+    assert "email_draft [needs your approval]" in last.content
 
 
 def test_answer_with_real_source(fake_llm, registry):
@@ -63,6 +63,15 @@ def test_tool_call_collects_only_declared_arguments(fake_llm, registry):
 def test_tool_call_omits_blank_optional_arguments(fake_llm, registry):
     reply = {"action": "tool", "tool": "reminder", "args": {"text": "Call bank"}}
     assert plan(fake_llm, reply, registry).args == {"text": "Call bank"}
+
+
+def test_flat_tool_call_is_accepted(fake_llm, registry):
+    # The model often replies {"action": "<tool>", ...args...} without nesting.
+    reply = {"action": "reminder", "text": "Call bank", "due": "2026-12-24 17:00"}
+    result = plan(fake_llm, reply, registry)
+    assert result.action == "tool"
+    assert result.tool == "reminder"
+    assert result.args == {"text": "Call bank", "due": "2026-12-24 17:00"}
 
 
 def test_email_draft_tool_call(fake_llm, registry):

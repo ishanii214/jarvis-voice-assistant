@@ -1,7 +1,7 @@
 import msvcrt
 import time
 
-from brain.llm import LLMError, LLMProvider, create_llm
+from brain.llm import LLMError, LLMProvider, Message, create_llm
 from brain.memory import ConversationMemory
 from brain.planner import Plan, PlanError, make_plan
 from core.config import ConfigError, get_settings
@@ -13,6 +13,7 @@ from voice.text_to_speech import TTSError, TTSProvider, create_tts
 
 NOT_FOUND = "I couldn't find the answer to that in your documents."
 QUIT_WORDS = {"q", "quit", "exit"}
+MAX_STEPS = 5
 
 
 def clear_keys() -> None:
@@ -50,41 +51,70 @@ class Jarvis:
                 interrupted = self.handle(text)
 
     def handle(self, text: str) -> bool:
-        """Answer one message. Returns True if the user interrupted the reply."""
+        """Complete one request, over several tool steps if needed.
+
+        Returns True if the user interrupted the spoken reply.
+        """
         excerpts, search_error = self.search(text)
         if search_error:
             print(f"[Tool failed] Document search: {search_error}")
 
-        print("Thinking...")
-        try:
-            plan = make_plan(
-                self.llm, self.memory.messages(), text, excerpts, self.tools
-            )
-        except (LLMError, PlanError) as error:
-            print(f"[AI failed] {error}")
-            return self.say(
-                "Sorry, I couldn't get a usable answer from the AI. Please try again."
-            )
+        steps: list[Message] = []
+        outcomes: list[str] = []
+        proposals: list[str] = []
+        handled: set[str] = set()
+        reply = "Sorry, I couldn't finish that. Please try again."
+        ai_failed = False
+
+        for _ in range(MAX_STEPS):
+            print("Thinking...")
+            try:
+                plan = make_plan(
+                    self.llm,
+                    [*self.memory.messages(), *steps],
+                    text,
+                    excerpts,
+                    self.tools,
+                )
+            except (LLMError, PlanError) as error:
+                print(f"[AI failed] {error}")
+                ai_failed = True
+                # If actions already happened, let their truthful results speak;
+                # only apologise when nothing was accomplished.
+                reply = (
+                    ""
+                    if outcomes
+                    else "Sorry, I couldn't get a usable answer from the AI. Please try again."
+                )
+                break
+
+            if plan.action != "tool":
+                reply = self._final_text(plan, search_error)
+                break
+
+            note, outcome, found, proposal = self._run_step(plan, handled)
+            steps.append(Message("assistant", note))
+            if outcome:
+                outcomes.append(outcome)
+            if proposal:
+                proposals.append(proposal)
+            for extra in found:
+                if all(extra.text != e.text for e in excerpts):
+                    excerpts.append(extra)
+        else:
+            print("[Stopped] too many steps.")
 
         self.last_question = text
-        details = ""
-        if plan.action == "tool":
-            reply, details = self.run_tool(plan)
-        elif plan.action == "not_found":
-            reply = (
-                "Document search failed, so I can't check that."
-                if search_error
-                else NOT_FOUND
-            )
-        else:
-            reply = plan.text
-            if plan.sources:
-                reply += f" Source: {', '.join(plan.sources)}."
+        reply = self._compose(reply, outcomes)
         interrupted = self.say(reply)
 
-        note = " (The user interrupted this.)" if interrupted else ""
-        self.memory.add_user(text)
-        self.memory.add_assistant(f"{reply}{note}\n{details}".strip())
+        # Don't record a turn that failed before anything happened.
+        if not (ai_failed and not steps):
+            tail = " (The user interrupted this.)" if interrupted else ""
+            # Keep proposed details in memory so a later turn can correct them.
+            remembered = "\n".join([f"{reply}{tail}", *proposals]).strip()
+            self.memory.add_user(text)
+            self.memory.add_assistant(remembered)
         return interrupted
 
     def search(self, text: str) -> tuple[list[SearchResult], str | None]:
@@ -101,22 +131,77 @@ class Jarvis:
                     results.append(extra)
         return results, None
 
-    def run_tool(self, plan: Plan) -> tuple[str, str]:
-        """Run a proposed tool after approval. Returns the reply and the details."""
+    def _run_step(
+        self, plan: Plan, handled: set[str]
+    ) -> tuple[str, str | None, list[SearchResult], str]:
+        """Run one planned tool.
+
+        Returns a note for the AI, a truthful outcome to report (or None), any
+        documents the tool found, and the proposed details to remember.
+        """
         tool = self.tools.get(plan.tool)
+
+        if not tool.needs_approval:
+            result = tool.run(**plan.args)
+            if not result.ok:
+                print(f"[Tool failed] {tool.label}: {result.message}")
+                return f"[{tool.name}] failed: {result.message}", None, [], ""
+            found = result.data if isinstance(result.data, list) else []
+            return f"[{tool.name}] found {len(found)} excerpt(s).", None, found, ""
+
+        # Each action is proposed once a turn, so a confused model can't ask the
+        # user to approve the same kind of save twice.
+        if tool.name in handled:
+            return (
+                f"[{tool.name}] already handled in this request; do not propose it again.",
+                None,
+                [],
+                "",
+            )
+        handled.add(tool.name)
+
         details = tool.summarize(**plan.args)
         summary = "\n".join(f"  {label}: {value}" for label, value in details.items())
-
-        if tool.needs_approval:
-            print(f"\nProposed {tool.label}:\n{summary}")
-            if not self.approve(tool.approve_question):
-                return tool.decline_message, summary
+        print(f"\nProposed {tool.label}:\n{summary}")
+        if not self.approve(tool.approve_question):
+            return (
+                f"[{tool.name}] the user declined it.",
+                tool.decline_message,
+                [],
+                summary,
+            )
 
         result = tool.run(**plan.args)
         if not result.ok:
             print(f"[Tool failed] {tool.label}: {result.message}")
-            return f"The {tool.label} could not be saved, so nothing changed.", summary
-        return result.message, summary
+            fail = f"The {tool.label} could not be saved, so nothing changed."
+            return f"[{tool.name}] failed: {result.message}", fail, [], summary
+        return (
+            f"[{tool.name}] done; this action is complete.",
+            result.message,
+            [],
+            summary,
+        )
+
+    def _final_text(self, plan: Plan, search_error: str | None) -> str:
+        if plan.action == "not_found":
+            return (
+                "Document search failed, so I can't check that."
+                if search_error
+                else NOT_FOUND
+            )
+        reply = plan.text
+        if plan.sources:
+            reply += f" Source: {', '.join(plan.sources)}."
+        return reply
+
+    def _compose(self, reply: str, outcomes: list[str]) -> str:
+        """Add the truthful result of each attempted action to the spoken reply."""
+        parts = [reply] if reply else []
+        for outcome in outcomes:
+            if outcome not in reply:
+                parts.append(outcome)
+        return " ".join(parts).strip()
 
     def approve(self, question: str) -> bool:
         clear_keys()

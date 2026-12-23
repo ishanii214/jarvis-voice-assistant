@@ -75,20 +75,18 @@ class ToolRegistry:
         return iter(self._tools.values())
 
     def proposable(self) -> tuple[Tool, ...]:
-        """Tools the planner may propose. These always need approval.
-
-        Read-only (AUTO) tools are run by the app itself, not proposed; a later
-        step lets the planner drive them too.
-        """
+        """Tools that need the user's approval before they run."""
         return tuple(t for t in self if t.permission is Permission.CONFIRM)
 
-    def describe_proposable(self) -> str:
+    def describe_tools(self) -> str:
+        """List every callable tool for the planner, marking those needing approval."""
         lines = []
-        for tool in self.proposable():
+        for tool in self:
             args = ", ".join(
                 p.name if p.required else f"{p.name} (optional)" for p in tool.params
             )
-            lines.append(f"- {tool.name}: {tool.description} args: {args}")
+            mark = " [needs your approval]" if tool.needs_approval else ""
+            lines.append(f"- {tool.name}{mark}: {tool.description} args: {args}")
         return "\n".join(lines)
 
 

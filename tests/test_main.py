@@ -18,6 +18,8 @@ EMAIL = {
     "args": {"to": "Sam", "subject": "Hi", "body": "Hello"},
 }
 CHAT = {"action": "chat", "text": "A long reply"}
+# A short final reply the model gives once a tool step is done.
+DONE = {"action": "chat", "text": "Anything else?"}
 
 
 class FakeKeyboard:
@@ -109,7 +111,7 @@ def test_missing_answer_is_said_clearly(fake_llm, registry):
 @pytest.mark.parametrize("plan", [REMINDER, EMAIL])
 def test_nothing_is_saved_without_approval(fake_llm, answers, registry, store, plan):
     answers("n")
-    bot = jarvis(fake_llm(plan), registry)
+    bot = jarvis(fake_llm(plan, DONE), registry)
     bot.handle("please")
     assert not store.exists()
     assert "did not save" in last_reply(bot)
@@ -120,13 +122,13 @@ def test_nothing_is_saved_without_approval(fake_llm, answers, registry, store, p
 )
 def test_approved_items_are_saved_once(fake_llm, answers, registry, store, plan, kind):
     answers("y")
-    jarvis(fake_llm(plan), registry).handle("please")
+    jarvis(fake_llm(plan, DONE), registry).handle("please")
     assert [i["type"] for i in local_store.list_items(path=store)] == [kind]
 
 
 def test_only_a_clear_yes_approves(fake_llm, answers, registry, store):
     answers("", "maybe", "yep", "n")
-    jarvis(fake_llm(REMINDER), registry).handle("remind me")
+    jarvis(fake_llm(REMINDER, DONE), registry).handle("remind me")
     assert not store.exists()
 
 
@@ -138,27 +140,74 @@ def test_details_are_shown_before_asking(fake_llm, monkeypatch, registry, capsys
         return "n"
 
     monkeypatch.setattr("builtins.input", fake_input)
-    jarvis(fake_llm(EMAIL), registry).handle("email Sam")
+    jarvis(fake_llm(EMAIL, DONE), registry).handle("email Sam")
     assert all(value in shown[0] for value in ("Sam", "Hi", "Hello"))
 
 
-def test_declined_details_are_remembered_for_corrections(fake_llm, answers, registry):
+def test_proposed_details_are_remembered_for_corrections(fake_llm, answers, registry):
     answers("n")
-    llm = fake_llm(REMINDER, CHAT)
+    llm = fake_llm(REMINDER, DONE, {"action": "chat", "text": "Sure."})
     bot = jarvis(llm, registry)
     bot.handle("remind me")
     bot.handle("make it 6 pm")
-    assert any("17:00" in m.content for m in llm.calls[1])
+    assert any("17:00" in m.content for m in llm.calls[2])
 
 
 def test_failed_save_is_reported(fake_llm, answers, registry, store, capsys):
     store.write_text("{broken", encoding="utf-8")
     answers("y")
-    bot = jarvis(fake_llm(REMINDER), registry)
+    bot = jarvis(fake_llm(REMINDER, DONE), registry)
     bot.handle("remind me")
     assert "could not be saved" in last_reply(bot)
     assert "[Tool failed]" in capsys.readouterr().out
     assert store.read_text(encoding="utf-8") == "{broken"
+
+
+def test_multi_step_runs_tools_then_reports_truthfully(
+    fake_llm, answers, registry, store
+):
+    answers("y", "y")
+    summary = {
+        "action": "answer",
+        "text": "Leave is 18 days.",
+        "sources": ["leave_policy.txt"],
+    }
+    bot = jarvis(fake_llm(REMINDER, EMAIL, summary), registry)
+    bot.handle("summarise leave, remind me, and email Priya")
+    assert [i["type"] for i in local_store.list_items(path=store)] == [
+        "reminder",
+        "email_draft",
+    ]
+    reply = last_reply(bot)
+    assert "Leave is 18 days." in reply
+    assert "reminder is saved" in reply
+    assert "email draft is saved" in reply
+
+
+def test_finalize_failure_after_a_save_reports_truthfully(
+    fake_llm, answers, registry, store
+):
+    answers("y")
+    bot = jarvis(fake_llm(REMINDER, LLMError("down")), registry)
+    bot.handle("remind me")
+    assert [i["type"] for i in local_store.list_items(path=store)] == ["reminder"]
+    reply = last_reply(bot)
+    assert "reminder is saved" in reply
+    assert "Sorry" not in reply
+
+
+def test_a_repeated_write_is_not_run_twice(fake_llm, answers, registry, store):
+    answers("y")
+    bot = jarvis(fake_llm(REMINDER, REMINDER, DONE), registry)
+    bot.handle("remind me")
+    assert len(local_store.list_items(path=store)) == 1
+
+
+def test_stops_after_too_many_steps(fake_llm, registry, capsys):
+    search_step = {"action": "tool", "tool": "search", "args": {"query": "x"}}
+    bot = jarvis(fake_llm(*([search_step] * (main.MAX_STEPS + 2))), registry)
+    bot.handle("keep searching")
+    assert "[Stopped]" in capsys.readouterr().out
 
 
 def test_failed_search_is_not_reported_as_missing_answer(
