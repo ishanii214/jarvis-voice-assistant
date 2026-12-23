@@ -78,7 +78,12 @@ def _parse(reply: str, known_files: set[str]) -> Plan:
     if action == "answer" and not sources:
         return Plan("not_found")
 
-    required = {"answer": "text", "chat": "text", "reminder": "text", "email_draft": "body"}
+    required = {
+        "answer": "text",
+        "chat": "text",
+        "reminder": "text",
+        "email_draft": "body",
+    }
     if action in required and not text_of(required[action]):
         raise PlanError(f"The AI left out the {required[action]} for {action}")
 

@@ -51,7 +51,9 @@ def recognizer(monkeypatch, result):
     return heard
 
 
-SPEECH_WITH_PAUSE = tone(1, 0) + tone(1, 9000) + tone(1.5, 0) + tone(1, 9000) + tone(4, 0)
+SPEECH_WITH_PAUSE = (
+    tone(1, 0) + tone(1, 9000) + tone(1.5, 0) + tone(1, 9000) + tone(4, 0)
+)
 
 
 def test_listen_survives_a_pause(monkeypatch, recording):

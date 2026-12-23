@@ -34,7 +34,10 @@ def test_answer_without_a_real_source_is_not_found(fake_llm, sources):
 
 
 def test_json_inside_extra_text(fake_llm):
-    assert plan(fake_llm, 'Sure:\n```json\n{"action": "not_found"}\n```').action == "not_found"
+    assert (
+        plan(fake_llm, 'Sure:\n```json\n{"action": "not_found"}\n```').action
+        == "not_found"
+    )
 
 
 def test_reminder_without_due_time(fake_llm):

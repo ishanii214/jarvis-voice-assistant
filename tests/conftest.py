@@ -5,8 +5,16 @@ import pytest
 from core import config
 
 PREFIXES = (
-    "LLM_", "GROQ_", "OLLAMA_", "OPENAI_", "ANTHROPIC_", "STT_", "TTS_", "LOG_",
-    "MEMORY_", "SYSTEM_PROMPT",
+    "LLM_",
+    "GROQ_",
+    "OLLAMA_",
+    "OPENAI_",
+    "ANTHROPIC_",
+    "STT_",
+    "TTS_",
+    "LOG_",
+    "MEMORY_",
+    "SYSTEM_PROMPT",
 )
 
 

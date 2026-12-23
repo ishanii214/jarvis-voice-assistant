@@ -60,7 +60,9 @@ def store(monkeypatch, tmp_path):
         main, "save_reminder", lambda *args: local_store.save_reminder(*args, path=path)
     )
     monkeypatch.setattr(
-        main, "save_email_draft", lambda *args: local_store.save_email_draft(*args, path=path)
+        main,
+        "save_email_draft",
+        lambda *args: local_store.save_email_draft(*args, path=path),
     )
     return path
 
@@ -83,7 +85,11 @@ def last_reply(bot):
 
 
 def test_answer_names_its_source(fake_llm):
-    reply = {"action": "answer", "text": "Office-Guest.", "sources": ["office_guide.txt"]}
+    reply = {
+        "action": "answer",
+        "text": "Office-Guest.",
+        "sources": ["office_guide.txt"],
+    }
     bot = jarvis(fake_llm(reply))
     bot.handle("wifi password")
     assert last_reply(bot) == "Office-Guest. Source: office_guide.txt."

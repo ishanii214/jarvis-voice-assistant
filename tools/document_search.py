@@ -7,7 +7,7 @@ from core.config import BASE_DIR
 DOCS_DIR = BASE_DIR / "sample_docs"
 
 STOP_WORDS = frozenset(
-    "a an and are at be by can do does for from how i in is it me my of on or our "
+    "a an and are at be by can do does for from how i in is it me my of on or our "  # noqa: SIM905
     "tell that the this to was we what when where which who will with you your".split()
 )
 

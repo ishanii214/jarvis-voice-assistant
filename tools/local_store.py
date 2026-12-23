@@ -22,9 +22,7 @@ def save_reminder(text: str, due: str | None = None, path: Path = STORE_PATH) ->
     return _save({"type": "reminder", "text": text.strip(), "due": due}, path)
 
 
-def save_email_draft(
-    to: str, subject: str, body: str, path: Path = STORE_PATH
-) -> dict:
+def save_email_draft(to: str, subject: str, body: str, path: Path = STORE_PATH) -> dict:
     """Save a draft locally. Nothing is sent."""
     if not body.strip():
         raise ValueError("Email body is empty")

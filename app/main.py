@@ -58,7 +58,9 @@ class Jarvis:
             plan = make_plan(self.llm, self.memory.messages(), text, excerpts)
         except (LLMError, PlanError) as error:
             print(f"[AI failed] {error}")
-            return self.say("Sorry, I couldn't get a usable answer from the AI. Please try again.")
+            return self.say(
+                "Sorry, I couldn't get a usable answer from the AI. Please try again."
+            )
 
         self.last_question = text
         details = ""
@@ -66,7 +68,11 @@ class Jarvis:
             reply, details = self.propose(plan)
             interrupted = self.say(reply)
         elif plan.action == "not_found":
-            reply = "Document search failed, so I can't check that." if search_error else NOT_FOUND
+            reply = (
+                "Document search failed, so I can't check that."
+                if search_error
+                else NOT_FOUND
+            )
             interrupted = self.say(reply)
         else:
             reply = plan.text
@@ -158,7 +164,9 @@ def main() -> int:
         settings = get_settings()
         setup_logging(settings)
         llm = create_llm(settings.llm)
-        memory = ConversationMemory(settings.system_prompt, settings.memory_max_messages)
+        memory = ConversationMemory(
+            settings.system_prompt, settings.memory_max_messages
+        )
     except (ConfigError, LLMError, ValueError) as error:
         print(f"Jarvis can't start: {error}")
         return 1

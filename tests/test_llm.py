@@ -39,7 +39,10 @@ def test_anthropic_request():
 
     def handler(request):
         seen.append(request)
-        blocks = [{"type": "thinking", "thinking": "hm"}, {"type": "text", "text": "Hello"}]
+        blocks = [
+            {"type": "thinking", "thinking": "hm"},
+            {"type": "text", "text": "Hello"},
+        ]
         return httpx.Response(200, json={"content": blocks})
 
     assert provider("anthropic", handler).chat(MESSAGES) == "Hello"
@@ -55,7 +58,10 @@ def test_anthropic_request():
         (httpx.Response(401, text="bad key"), "401"),
         (httpx.Response(200, text="not json"), "invalid JSON"),
         (httpx.Response(200, json={}), "unexpected response"),
-        (httpx.Response(200, json={"choices": [{"message": {"content": None}}]}), "empty"),
+        (
+            httpx.Response(200, json={"choices": [{"message": {"content": None}}]}),
+            "empty",
+        ),
     ],
 )
 def test_bad_responses_become_llm_errors(response, message):

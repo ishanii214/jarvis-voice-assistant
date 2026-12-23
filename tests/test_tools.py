@@ -9,7 +9,8 @@ from tools.local_store import StoreError, list_items, save_email_draft, save_rem
 @pytest.fixture
 def docs(tmp_path):
     (tmp_path / "leave.txt").write_text(
-        "Employees get 18 days of paid leave.\n\nSick leave needs a note.", encoding="utf-8"
+        "Employees get 18 days of paid leave.\n\nSick leave needs a note.",
+        encoding="utf-8",
     )
     (tmp_path / "office.txt").write_text("The WiFi is Office-Guest.", encoding="utf-8")
     (tmp_path / "ignored.md").write_text("WiFi", encoding="utf-8")

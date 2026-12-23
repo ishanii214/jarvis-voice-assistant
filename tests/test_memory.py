@@ -17,7 +17,13 @@ def test_trimming_keeps_newest_and_starts_with_a_question():
         memory.add_assistant(f"a{i}")
         assert len(memory) <= 4
         assert memory.messages()[1].role == "user"
-    assert [m.content for m in memory.messages()] == ["Be brief", "q3", "a3", "q4", "a4"]
+    assert [m.content for m in memory.messages()] == [
+        "Be brief",
+        "q3",
+        "a3",
+        "q4",
+        "a4",
+    ]
 
 
 def test_clear_keeps_system_prompt():
