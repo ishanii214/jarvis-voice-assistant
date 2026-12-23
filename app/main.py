@@ -1,4 +1,3 @@
-import logging
 import msvcrt
 import time
 
@@ -7,12 +6,10 @@ from brain.memory import ConversationMemory
 from brain.planner import Plan, PlanError, make_plan
 from core.config import ConfigError, get_settings
 from core.logging_config import setup_logging
-from tools.document_search import SearchResult, search_documents
-from tools.local_store import StoreError, save_email_draft, save_reminder
+from tools.document_search import SearchResult
+from tools.registry import ToolRegistry, default_registry
 from voice.speech_to_text import listen
 from voice.text_to_speech import TTSError, TTSProvider, create_tts
-
-logger = logging.getLogger(__name__)
 
 NOT_FOUND = "I couldn't find the answer to that in your documents."
 QUIT_WORDS = {"q", "quit", "exit"}
@@ -25,11 +22,16 @@ def clear_keys() -> None:
 
 class Jarvis:
     def __init__(
-        self, llm: LLMProvider, memory: ConversationMemory, tts: TTSProvider | None
+        self,
+        llm: LLMProvider,
+        memory: ConversationMemory,
+        tts: TTSProvider | None,
+        tools: ToolRegistry,
     ):
         self.llm = llm
         self.memory = memory
         self.tts = tts
+        self.tools = tools
         self.last_question = ""
 
     def run(self) -> None:
@@ -55,7 +57,9 @@ class Jarvis:
 
         print("Thinking...")
         try:
-            plan = make_plan(self.llm, self.memory.messages(), text, excerpts)
+            plan = make_plan(
+                self.llm, self.memory.messages(), text, excerpts, self.tools
+            )
         except (LLMError, PlanError) as error:
             print(f"[AI failed] {error}")
             return self.say(
@@ -64,21 +68,19 @@ class Jarvis:
 
         self.last_question = text
         details = ""
-        if plan.action in ("reminder", "email_draft"):
-            reply, details = self.propose(plan)
-            interrupted = self.say(reply)
+        if plan.action == "tool":
+            reply, details = self.run_tool(plan)
         elif plan.action == "not_found":
             reply = (
                 "Document search failed, so I can't check that."
                 if search_error
                 else NOT_FOUND
             )
-            interrupted = self.say(reply)
         else:
             reply = plan.text
             if plan.sources:
                 reply += f" Source: {', '.join(plan.sources)}."
-            interrupted = self.say(reply)
+        interrupted = self.say(reply)
 
         note = " (The user interrupted this.)" if interrupted else ""
         self.memory.add_user(text)
@@ -86,44 +88,35 @@ class Jarvis:
         return interrupted
 
     def search(self, text: str) -> tuple[list[SearchResult], str | None]:
-        try:
-            results = search_documents(text)
-            # A follow-up such as "how many?" may only match with its context.
-            for extra in search_documents(f"{self.last_question} {text}"):
+        tool = self.tools.get("search")
+        first = tool.run(query=text)
+        if not first.ok:
+            return [], first.message
+        results = list(first.data)
+        # A follow-up such as "how many?" may only match with its context.
+        combined = tool.run(query=f"{self.last_question} {text}")
+        if combined.ok:
+            for extra in combined.data:
                 if all(extra.text != found.text for found in results):
                     results.append(extra)
-            return results, None
-        except OSError as error:
-            return [], str(error)
+        return results, None
 
-    def propose(self, plan: Plan) -> tuple[str, str]:
-        """Ask before saving. Returns the spoken reply and the proposed details."""
-        if plan.action == "reminder":
-            name = "reminder"
-            details = {"Text": plan.text, "Due": plan.due or "(not set)"}
-        else:
-            name = "email draft"
-            details = {
-                "To": plan.to or "(not set)",
-                "Subject": plan.subject or "(not set)",
-                "Body": plan.body,
-            }
+    def run_tool(self, plan: Plan) -> tuple[str, str]:
+        """Run a proposed tool after approval. Returns the reply and the details."""
+        tool = self.tools.get(plan.tool)
+        details = tool.summarize(**plan.args)
         summary = "\n".join(f"  {label}: {value}" for label, value in details.items())
-        print(f"\nProposed {name}:\n{summary}")
 
-        if not self.approve(f"Save this {name}?"):
-            return f"Okay, I did not save the {name}.", summary
+        if tool.needs_approval:
+            print(f"\nProposed {tool.label}:\n{summary}")
+            if not self.approve(tool.approve_question):
+                return tool.decline_message, summary
 
-        try:
-            if plan.action == "reminder":
-                save_reminder(plan.text, plan.due)
-            else:
-                save_email_draft(plan.to, plan.subject, plan.body)
-        except (StoreError, ValueError, OSError) as error:
-            logger.debug("Save failed", exc_info=True)
-            print(f"[Tool failed] Save {name}: {error}")
-            return f"The save tool failed, so the {name} was not saved.", summary
-        return f"Done. The {name} is saved.", summary
+        result = tool.run(**plan.args)
+        if not result.ok:
+            print(f"[Tool failed] {tool.label}: {result.message}")
+            return f"The {tool.label} could not be saved, so nothing changed.", summary
+        return result.message, summary
 
     def approve(self, question: str) -> bool:
         clear_keys()
@@ -178,7 +171,7 @@ def main() -> int:
         tts = None
 
     try:
-        Jarvis(llm, memory, tts).run()
+        Jarvis(llm, memory, tts, default_registry()).run()
     except (KeyboardInterrupt, EOFError):
         print()
     finally:

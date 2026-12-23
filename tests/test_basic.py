@@ -14,6 +14,7 @@ import pytest
         "core.logging_config",
         "tools.document_search",
         "tools.local_store",
+        "tools.registry",
         "voice.speech_to_text",
         "voice.text_to_speech",
     ],

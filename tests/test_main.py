@@ -5,9 +5,18 @@ from brain.llm import LLMError
 from brain.memory import ConversationMemory
 from tools import local_store
 from tools.document_search import SearchResult
+from tools.registry import default_registry
 
-REMINDER = {"action": "reminder", "text": "Call bank", "due": "2026-12-24 17:00"}
-EMAIL = {"action": "email_draft", "to": "Sam", "subject": "Hi", "body": "Hello"}
+REMINDER = {
+    "action": "tool",
+    "tool": "reminder",
+    "args": {"text": "Call bank", "due": "2026-12-24 17:00"},
+}
+EMAIL = {
+    "action": "tool",
+    "tool": "email_draft",
+    "args": {"to": "Sam", "subject": "Hi", "body": "Hello"},
+}
 CHAT = {"action": "chat", "text": "A long reply"}
 
 
@@ -53,18 +62,14 @@ def keyboard(monkeypatch):
     return fake
 
 
-@pytest.fixture(autouse=True)
-def store(monkeypatch, tmp_path):
-    path = tmp_path / "items.json"
-    monkeypatch.setattr(
-        main, "save_reminder", lambda *args: local_store.save_reminder(*args, path=path)
-    )
-    monkeypatch.setattr(
-        main,
-        "save_email_draft",
-        lambda *args: local_store.save_email_draft(*args, path=path),
-    )
-    return path
+@pytest.fixture
+def store(tmp_path):
+    return tmp_path / "items.json"
+
+
+@pytest.fixture
+def registry(store):
+    return default_registry(store_path=store)
 
 
 @pytest.fixture
@@ -76,54 +81,56 @@ def answers(monkeypatch):
     return install
 
 
-def jarvis(llm, tts=None):
-    return main.Jarvis(llm, ConversationMemory("Be brief"), tts)
+def jarvis(llm, registry, tts=None):
+    return main.Jarvis(llm, ConversationMemory("Be brief"), tts, registry)
 
 
 def last_reply(bot):
     return bot.memory.messages()[-1].content
 
 
-def test_answer_names_its_source(fake_llm):
+def test_answer_names_its_source(fake_llm, registry):
     reply = {
         "action": "answer",
         "text": "Office-Guest.",
         "sources": ["office_guide.txt"],
     }
-    bot = jarvis(fake_llm(reply))
+    bot = jarvis(fake_llm(reply), registry)
     bot.handle("wifi password")
     assert last_reply(bot) == "Office-Guest. Source: office_guide.txt."
 
 
-def test_missing_answer_is_said_clearly(fake_llm):
-    bot = jarvis(fake_llm({"action": "not_found"}))
+def test_missing_answer_is_said_clearly(fake_llm, registry):
+    bot = jarvis(fake_llm({"action": "not_found"}), registry)
     bot.handle("capital of France")
     assert last_reply(bot) == main.NOT_FOUND
 
 
 @pytest.mark.parametrize("plan", [REMINDER, EMAIL])
-def test_nothing_is_saved_without_approval(fake_llm, answers, store, plan):
+def test_nothing_is_saved_without_approval(fake_llm, answers, registry, store, plan):
     answers("n")
-    bot = jarvis(fake_llm(plan))
+    bot = jarvis(fake_llm(plan), registry)
     bot.handle("please")
     assert not store.exists()
     assert "did not save" in last_reply(bot)
 
 
-@pytest.mark.parametrize("plan", [REMINDER, EMAIL])
-def test_approved_items_are_saved_once(fake_llm, answers, store, plan):
+@pytest.mark.parametrize(
+    ("plan", "kind"), [(REMINDER, "reminder"), (EMAIL, "email_draft")]
+)
+def test_approved_items_are_saved_once(fake_llm, answers, registry, store, plan, kind):
     answers("y")
-    jarvis(fake_llm(plan)).handle("please")
-    assert [i["type"] for i in local_store.list_items(path=store)] == [plan["action"]]
+    jarvis(fake_llm(plan), registry).handle("please")
+    assert [i["type"] for i in local_store.list_items(path=store)] == [kind]
 
 
-def test_only_a_clear_yes_approves(fake_llm, answers, store):
+def test_only_a_clear_yes_approves(fake_llm, answers, registry, store):
     answers("", "maybe", "yep", "n")
-    jarvis(fake_llm(REMINDER)).handle("remind me")
+    jarvis(fake_llm(REMINDER), registry).handle("remind me")
     assert not store.exists()
 
 
-def test_details_are_shown_before_asking(fake_llm, monkeypatch, capsys):
+def test_details_are_shown_before_asking(fake_llm, monkeypatch, registry, capsys):
     shown = []
 
     def fake_input(prompt=""):
@@ -131,77 +138,82 @@ def test_details_are_shown_before_asking(fake_llm, monkeypatch, capsys):
         return "n"
 
     monkeypatch.setattr("builtins.input", fake_input)
-    jarvis(fake_llm(EMAIL)).handle("email Sam")
+    jarvis(fake_llm(EMAIL), registry).handle("email Sam")
     assert all(value in shown[0] for value in ("Sam", "Hi", "Hello"))
 
 
-def test_declined_details_are_remembered_for_corrections(fake_llm, answers):
+def test_declined_details_are_remembered_for_corrections(fake_llm, answers, registry):
     answers("n")
     llm = fake_llm(REMINDER, CHAT)
-    bot = jarvis(llm)
+    bot = jarvis(llm, registry)
     bot.handle("remind me")
     bot.handle("make it 6 pm")
     assert any("17:00" in m.content for m in llm.calls[1])
 
 
-def test_failed_save_is_reported(fake_llm, answers, store, capsys):
+def test_failed_save_is_reported(fake_llm, answers, registry, store, capsys):
     store.write_text("{broken", encoding="utf-8")
     answers("y")
-    bot = jarvis(fake_llm(REMINDER))
+    bot = jarvis(fake_llm(REMINDER), registry)
     bot.handle("remind me")
-    assert "was not saved" in last_reply(bot)
+    assert "could not be saved" in last_reply(bot)
     assert "[Tool failed]" in capsys.readouterr().out
+    assert store.read_text(encoding="utf-8") == "{broken"
 
 
-def test_failed_search_is_not_reported_as_missing_answer(fake_llm, monkeypatch, capsys):
+def test_failed_search_is_not_reported_as_missing_answer(
+    fake_llm, monkeypatch, registry, capsys
+):
     def broken(query):
         raise FileNotFoundError("no folder")
 
-    monkeypatch.setattr(main, "search_documents", broken)
-    bot = jarvis(fake_llm({"action": "not_found"}))
+    monkeypatch.setattr("tools.registry.search_documents", broken)
+    bot = jarvis(fake_llm({"action": "not_found"}), registry)
     bot.handle("wifi")
     assert "search failed" in last_reply(bot)
     assert "[Tool failed]" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("failure", [LLMError("down"), "not json"])
-def test_ai_failure_leaves_memory_clean(fake_llm, failure):
-    bot = jarvis(fake_llm(failure))
+def test_ai_failure_leaves_memory_clean(fake_llm, registry, failure):
+    bot = jarvis(fake_llm(failure), registry)
     bot.handle("hello")
     assert len(bot.memory) == 0
 
 
-def test_follow_up_searches_with_the_previous_question(fake_llm, monkeypatch):
+def test_follow_up_searches_with_the_previous_question(fake_llm, monkeypatch, registry):
     queries = []
 
     def search(query):
         queries.append(query)
         return [SearchResult("a.txt", "text", 1)]
 
-    monkeypatch.setattr(main, "search_documents", search)
-    bot = jarvis(fake_llm(CHAT, CHAT))
+    monkeypatch.setattr("tools.registry.search_documents", search)
+    bot = jarvis(fake_llm(CHAT, CHAT), registry)
     bot.handle("paid leave")
     bot.handle("how many?")
     assert queries[-1] == "paid leave how many?"
 
 
-def test_key_press_interrupts_and_is_remembered(fake_llm, keyboard):
-    bot = jarvis(fake_llm(CHAT), FakeTTS(keyboard))
+def test_key_press_interrupts_and_is_remembered(fake_llm, registry, keyboard):
+    bot = jarvis(fake_llm(CHAT), registry, FakeTTS(keyboard))
     assert bot.handle("hello") is True
     assert "interrupted" in last_reply(bot)
 
 
-def test_uninterrupted_reply(fake_llm):
-    bot = jarvis(fake_llm(CHAT), FakeTTS())
+def test_uninterrupted_reply(fake_llm, registry):
+    bot = jarvis(fake_llm(CHAT), registry, FakeTTS())
     assert bot.handle("hello") is False
     assert last_reply(bot) == "A long reply"
 
 
-def test_loop_speaks_on_enter_types_otherwise_and_quits(fake_llm, answers, monkeypatch):
+def test_loop_speaks_on_enter_types_otherwise_and_quits(
+    fake_llm, answers, monkeypatch, registry
+):
     heard = iter(["spoken question", None])
     monkeypatch.setattr(main, "listen", lambda: next(heard))
     answers("", "", "typed question", "Q")
-    bot = jarvis(fake_llm(CHAT, CHAT))
+    bot = jarvis(fake_llm(CHAT, CHAT), registry)
     bot.run()
     questions = [m.content for m in bot.memory.messages() if m.role == "user"]
     assert questions == ["spoken question", "typed question"]
