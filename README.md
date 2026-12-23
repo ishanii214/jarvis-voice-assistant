@@ -47,6 +47,15 @@ Try: *"How many days of paid leave do I get?"* or *"Remind me to call the bank t
 
 To use your own documents, add `.txt` files to `sample_docs/`.
 
+## Tests
+
+```powershell
+python -m pip install -r requirements-dev.txt
+python -m pytest
+```
+
+The tests run offline. They need no API key or microphone and never touch your saved items.
+
 ## Project layout
 
 | Path | Purpose |
@@ -56,6 +65,7 @@ To use your own documents, add `.txt` files to `sample_docs/`.
 | `voice/` | Speech-to-text and text-to-speech |
 | `tools/` | Document search and local saving |
 | `core/` | Settings and logging |
+| `tests/` | Automated tests |
 
 ## Current limitations
 
@@ -65,7 +75,6 @@ To use your own documents, add `.txt` files to `sample_docs/`.
 - Reminders don't alert you, and email drafts are never sent
 - Memory is cleared when Jarvis closes
 - Replies are not streamed, so speech starts only once the full answer arrives
-- No automated tests yet
 
 **Privacy:** voice recordings go to Google for transcription. Your messages, recent conversation and matching document excerpts go to the model provider you choose. Reminders and drafts are saved on your computer, but their text is part of the conversation the model sees.
 

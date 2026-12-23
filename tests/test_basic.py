@@ -1,0 +1,22 @@
+import importlib
+
+import pytest
+
+
+@pytest.mark.parametrize(
+    "module",
+    [
+        "app.main",
+        "brain.llm",
+        "brain.memory",
+        "brain.planner",
+        "core.config",
+        "core.logging_config",
+        "tools.document_search",
+        "tools.local_store",
+        "voice.speech_to_text",
+        "voice.text_to_speech",
+    ],
+)
+def test_module_imports(module):
+    importlib.import_module(module)

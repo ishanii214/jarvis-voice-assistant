@@ -25,3 +25,7 @@ temp_audio/
 # Saved reminders and drafts
 data/*
 !data/.gitkeep
+
+# Test output
+.pytest_cache/
+.coverage
