@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Jarvis — Voice Assistant</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-orb" aria-hidden="true"></div>
+        <div class="brand-text">
+          <div class="brand-name">JARVIS</div>
+          <div class="brand-sub">v1.0 · Standalone Voice Assistant · Influnexus</div>
+        </div>
+      </div>
+      <div class="badges">
+        <span class="badge" id="provider-badge">connecting…</span>
+        <span class="badge" id="mic-badge">mic idle</span>
+        <span class="badge badge-status" id="online-badge"><span class="dot"></span>offline</span>
+      </div>
+    </header>
+
+    <main class="panels">
+      <section class="panel" aria-label="Conversation history and transcription">
+        <h2 class="panel-title">Conversation history &amp; transcription</h2>
+        <div class="chat" id="chat"></div>
+      </section>
+
+      <section class="panel panel-core" aria-label="Voice core and controls">
+        <h2 class="panel-title">Voice core &amp; controls</h2>
+        <div class="core">
+          <div class="state-line" id="state-line">Ready</div>
+          <div class="orb-wrap">
+            <div class="orb" id="orb"></div>
+            <div class="wave" id="wave" aria-hidden="true">
+              <span></span><span></span><span></span><span></span><span></span>
+              <span></span><span></span><span></span><span></span><span></span>
+            </div>
+          </div>
+          <div class="controls">
+            <button class="ptt" id="ptt" type="button">
+              <span class="ptt-icon">●</span> Push to talk
+            </button>
+            <button class="interrupt" id="interrupt" type="button">Interrupt</button>
+          </div>
+          <form class="composer" id="composer">
+            <input id="text-input" type="text" autocomplete="off"
+                   placeholder="Type a message, or hold the mic to speak…" />
+            <button class="send" id="send" type="submit" aria-label="Send">Send</button>
+          </form>
+          <div class="hint">Listening for natural speech · click Interrupt to stop mid-response</div>
+        </div>
+      </section>
+
+      <section class="panel" aria-label="Tools and approval gate">
+        <h2 class="panel-title">Tools &amp; approval gate</h2>
+
+        <div class="block">
+          <div class="block-label">Source citations</div>
+          <div class="citations" id="citations"><span class="muted">None yet</span></div>
+        </div>
+
+        <div class="approval-slot" id="approval-slot"></div>
+
+        <div class="block">
+          <div class="block-label">System status</div>
+          <div class="status-grid">
+            <div class="stat"><div class="stat-k">Memory</div><div class="stat-v" id="stat-memory">0 turns</div></div>
+            <div class="stat"><div class="stat-k">Provider</div><div class="stat-v" id="stat-provider">—</div></div>
+            <div class="stat"><div class="stat-k">Tools</div><div class="stat-v" id="stat-tools">connected</div></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 # Jarvis Voice Assistant
 
-A push-to-talk voice assistant for the terminal. It answers questions from your own documents, names the source file, and asks before saving anything.
+A push-to-talk voice assistant with a browser UI and a terminal mode. It answers questions from your own documents, names the source file, and asks before saving anything.
 
 ## Setup
 
@@ -21,11 +21,23 @@ If PowerShell blocks the activation script, skip that line and use `.venv\Script
 
 ## Run
 
+### Web app (3-panel UI)
+
+```powershell
+python -m uvicorn web.server:app --port 8000
+```
+
+Open http://localhost:8000. Type a message, or use **Push to talk** (Chrome/Edge).
+Replies are spoken aloud, and reminders or email drafts ask for approval first.
+In VS Code, pick the `.venv` interpreter and run the **Jarvis Web** launch config.
+
+### Terminal
+
 ```powershell
 python -m app.main
 ```
 
-In VS Code, select the `.venv` interpreter and press **F5**.
+In VS Code, select the `.venv` interpreter and run the **Jarvis** launch config (**F5**).
 
 | When | Do this |
 |---|---|
@@ -60,7 +72,11 @@ The tests run offline. They need no API key or microphone and never touch your s
 
 | Path | Purpose |
 |---|---|
-| `app/main.py` | Terminal loop, approvals and interruption |
+| `app/engine.py` | The assistant brain: understand, plan, run tools, report (no I/O) |
+| `app/presenter.py` | Interface the engine uses to reach any UI |
+| `app/console.py` | Terminal UI and loop |
+| `app/main.py` | Wires everything together for the terminal |
+| `web/` | FastAPI server and the browser UI |
 | `brain/` | Model providers, conversation memory and action planning |
 | `voice/` | Speech-to-text and text-to-speech |
 | `tools/` | Document search and local saving |

@@ -20,6 +20,7 @@ import pytest
         "tools.registry",
         "voice.speech_to_text",
         "voice.text_to_speech",
+        "web.server",
     ],
 )
 def test_module_imports(module):
